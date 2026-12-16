@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SIP-Gambut Sabangau | Peta Peringatan Dini Kebakaran Gambut</title>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Leaflet CSS (Peta Interaktif - Konsep Digit 3) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+
+  <!-- Custom CSS -->
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- Header / Navbar -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-badge">SIP-GAMBUT</div>
+        <div>
+          <h1>Peta Pengamatan & Peringatan Dini Kebakaran Gambut</h1>
+          <p class="subtitle">Wilayah Kerja: Lahan Gambut Sabangau, Kalimantan Tengah &bull; Dashboard Manajer Wilayah</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <label class="btn btn-outline" for="csvUploadInput" title="Unggah file CSV pengamatan baru">
+          Unggah CSV
+        </label>
+        <input type="file" id="csvUploadInput" accept=".csv" hidden />
+        <button id="btnExportCsv" class="btn btn-primary" title="Unduh hasil imputasi dan klasifikasi risiko">
+          Ekspor Hasil CSV
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigasi Tab Cepat -->
+    <nav class="nav-tabs container" aria-label="Navigasi Bagian">
+      <a href="#section-peta" class="nav-link active">1. Peta Pengamatan</a>
+      <a href="#section-w1" class="nav-link">2. Data & Grafik (W1)</a>
+      <a href="#section-w2w3" class="nav-link">3. Imputasi & Evaluasi (W2–W3)</a>
+      <a href="#section-w4w5" class="nav-link">4. Proyeksi & Risiko (W4–W5)</a>
+      <a href="#section-w6" class="nav-link">5. Metodologi & Keterbatasan (W6)</a>
+    </nav>
+  </header>
+
+  <main class="container main-content">
+    <!-- Banner Status Dataset -->
+    <div id="datasetNotice" class="notice-banner">
+      Memuat dataset pengamatan harian Sabangau...
+    </div>
+
+    <!-- KPI Ringkasan Eksekutif Manajer Wilayah -->
+    <section class="kpi-grid" aria-label="Ringkasan Kondisi Hari Terpilih">
+      <div class="kpi-card">
+        <span class="kpi-label">Tanggal / Pengamatan Dipilih</span>
+        <strong id="kpiDate" class="kpi-value">-</strong>
+        <small id="kpiIndex" class="kpi-sub">Hari ke-0 dari 0</small>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Muka Air Tanah (WT)</span>
+        <strong id="kpiWt" class="kpi-value">-</strong>
+        <small id="kpiWtStatus" class="kpi-sub">Ambang PP 57/2016: -0,40 m</small>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Kelembapan Tanah (SM) & Hujan (Rf)</span>
+        <strong id="kpiSmRf" class="kpi-value">-</strong>
+        <small id="kpiTemp" class="kpi-sub">Suhu Permukaan: -</small>
+      </div>
+      <div class="kpi-card kpi-risk-card" id="kpiRiskCard">
+        <span class="kpi-label">Status Risiko Kebakaran</span>
+        <strong id="kpiRiskLabel" class="kpi-value">-</strong>
+        <small id="kpiActionShort" class="kpi-sub">Memuat rekomendasi...</small>
+      </div>
+    </section>
+
+    <!-- KONSEP UTAMA DIGIT 3: PETA LOKASI PENGAMATAN -->
+    <section id="section-peta" class="card section-block">
+      <div class="section-header">
+        <div>
+          <span class="tag tag-concept">Konsep Utama (NIM Akhir 3) &bull; Manajer Wilayah</span>
+          <h2>Peta Lokasi Pengamatan & Status Spasial Gambut Sabangau</h2>
+          <p class="section-desc">
+            Klik penanda stasiun pada peta untuk melihat detail parameter hidrologi, kepatuhan ambang muka air tanah (-0,4 m), dan rekomendasi tindakan. Gunakan penggeser hari di bawah untuk meninjau perubahan risiko harian.
+          </p>
+        </div>
+      </div>
+
+      <!-- Kontrol Pemilih Hari & Metode Imputasi untuk Peta -->
+      <div class="map-controls">
+        <div class="control-group slider-group">
+          <label for="daySlider">
+            Pilih Hari Pengamatan: <strong id="sliderDateLabel">-</strong>
+          </label>
+          <input type="range" id="daySlider" min="0" max="191" value="191" />
+        </div>
+        <div class="control-group">
+          <label for="mapImputeSelect">Sumber Nilai Pengisi Kekosongan:</label>
+          <select id="mapImputeSelect">
+            <option value="best">Otomatis Terbaik (Berdasarkan RMSE Terendah)</option>
+            <option value="linear">Interpolasi Linier</option>
+            <option value="spline">Natural Cubic Spline</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Kontainer Peta Leaflet -->
+      <div class="map-wrapper">
+        <div id="sabangauMap"></div>
+        <!-- Legenda Peta -->
+        <div class="map-legend">
+          <h4>Kelas Risiko Kebakaran</h4>
+          <div><span class="dot risk-rendah"></span> Rendah (WT &ge; -0,25 m)</div>
+          <div><span class="dot risk-sedang"></span> Sedang (-0,40 s.d. -0,25 m)</div>
+          <div><span class="dot risk-tinggi"></span> Tinggi (-0,60 s.d. -0,40 m)</div>
+          <div><span class="dot risk-ekstrem"></span> Ekstrem (WT &lt; -0,60 m)</div>
+        </div>
+      </div>
+
+      <!-- Panel Rekomendasi Manajer Wilayah + Sumber Koordinat -->
+      <div class="manager-box" id="managerRecommendationBox">
+        <h3>Rekomendasi Tindakan Manajer Wilayah</h3>
+        <p id="managerActionDetail">Memuat analisis risiko...</p>
+        <p class="coord-source">
+          <strong>Sumber Koordinat Lokasi:</strong> Stasiun Pengamatan Hidrologi Gambut Kawasan Taman Nasional Sebangau / Laboratorium Alam Hutan Gambut (LAHG) CIMTROP, Palangka Raya – Pulang Pisau, Kalimantan Tengah (<code>-2.3186° LS, 113.9014° BT</code>), diperoleh melalui referensi spasial OpenStreetMap dan Google Earth.
+        </p>
+      </div>
+    </section>
+
+    <!-- W1: DATA DAN GRAFIK DERET WAKTU -->
+    <section id="section-w1" class="card section-block">
+      <div class="section-header">
+        <div>
+          <span class="tag">Fitur Wajib W1</span>
+          <h2>Data Pengamatan Mentah & Grafik Deret Waktu (Penanda Data Hilang)</h2>
+          <p class="section-desc">
+            Menampilkan seluruh pengamatan harian beserta titik kekosongan sensor (ditandai dengan titik merah besar dan zona sorotan vertikal pada grafik).
+          </p>
+        </div>
+        <div class="control-inline">
+          <label for="varSelectW1">Variabel Grafik:</label>
+          <select id="varSelectW1">
+            <option value="WT">Muka Air Tanah — WT (m)</option>
+            <option value="SM">Kelembapan Tanah — SM (%)</option>
+            <option value="Rf">Curah Hujan — Rf (mm)</option>
+            <option value="Temp">Suhu Permukaan — Temp (&deg;C)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Ringkasan Jumlah Data Hilang -->
+      <div id="missingStatsGrid" class="stats-pill-row"></div>
+
+      <!-- Grafik W1 -->
+      <div class="chart-container">
+        <canvas id="chartW1"></canvas>
+      </div>
+
+      <!-- Tabel Data Interaktif -->
+      <div class="table-toolbar">
+        <div class="filter-buttons">
+          <button class="btn btn-sm active" data-filter="all">Semua Baris</button>
+          <button class="btn btn-sm" data-filter="missing">Hanya Baris dengan Data Hilang</button>
+        </div>
+        <span id="tableCountInfo" class="muted-text">Menampilkan 0 baris</span>
+      </div>
+      <div class="table-scroll">
+        <table id="dataTable">
+          <thead>
+            <tr>
+              <th>No</th>
+              <th>Tanggal</th>
+              <th>WT Asli (m)</th>
+              <th>WT Imputasi (m)</th>
+              <th>SM (%)</th>
+              <th>Rf (mm)</th>
+              <th>Temp (&deg;C)</th>
+              <th>Kelas Risiko</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- W2 & W3: IMPUTASI DAN EVALUASI AKURASI -->
+    <section id="section-w2w3" class="card section-block">
+      <div class="section-header">
+        <div>
+          <span class="tag">Fitur Wajib W2 &amp; W3</span>
+          <h2>Perbandingan Metode Imputasi &amp; Evaluasi Akurasi (10% Holdout)</h2>
+          <p class="section-desc">
+            Membandingkan metode <strong>Interpolasi Linier</strong> (wajib) dan <strong>Natural Cubic Spline</strong>. Sistem menyembunyikan secara acak 10% nilai yang diketahui untuk menghitung galat <strong>RMSE</strong> dan <strong>MAPE</strong>.
+          </p>
+        </div>
+        <div class="control-inline">
+          <label for="varSelectW2">Variabel:</label>
+          <select id="varSelectW2">
+            <option value="WT">Muka Air Tanah (WT)</option>
+            <option value="SM">Kelembapan Tanah (SM)</option>
+            <option value="Rf">Curah Hujan (Rf)</option>
+            <option value="Temp">Suhu Permukaan (Temp)</option>
+          </select>
+          <button id="btnReshuffleEval" class="btn btn-outline btn-sm">Acak Ulang Sampel 10%</button>
+        </div>
+      </div>
+
+      <!-- Grafik Perbandingan Asli vs Imputasi -->
+      <div class="chart-container">
+        <canvas id="chartW2"></canvas>
+      </div>
+
+      <!-- Tabel Evaluasi RMSE & MAPE (W3) -->
+      <h3 class="sub-heading">Hasil Uji Akurasi Imputasi (Sembunyikan 10% Data Diketahui)</h3>
+      <div id="bestMethodBanner" class="winner-banner">Menghitung metode terbaik...</div>
+      <div class="table-scroll">
+        <table id="evalTable">
+          <thead>
+            <tr>
+              <th>Variabel</th>
+              <th>Jumlah Uji (10%)</th>
+              <th>RMSE Linier</th>
+              <th>RMSE Cubic Spline</th>
+              <th>MAPE Linier (%)</th>
+              <th>MAPE Cubic Spline (%)</th>
+              <th>Metode Terbaik (RMSE)</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="footnote">
+        *Catatan perhitungan MAPE: Hari dengan nilai aktual tepat 0 (seperti hari tanpa hujan <code>Rf = 0</code>) dikecualikan dari pembagi MAPE untuk menghindari pembagian dengan nol.
+      </p>
+    </section>
+
+    <!-- W4 & W5: PROYEKSI h=4 & KLASIFIKASI RISIKO -->
+    <section id="section-w4w5" class="card section-block">
+      <div class="section-header">
+        <div>
+          <span class="tag">Fitur Wajib W4 &amp; W5</span>
+          <h2>Proyeksi Muka Air Tanah (h = 4 Hari) &amp; Aturan Klasifikasi Risiko</h2>
+          <p class="section-desc">
+            Proyeksi muka air tanah 4 langkah ke depan menggunakan <strong>Regresi Linier dari N titik pengamatan terakhir</strong> terhadap ambang regulasi <strong>-0,40 m (PP No. 57 Tahun 2016)</strong>.
+          </p>
+        </div>
+        <div class="control-inline">
+          <label for="windowNSelect">Jendela Tren (N hari terakhir):</label>
+          <select id="windowNSelect">
+            <option value="7">7 Hari Terakhir</option>
+            <option value="14" selected>14 Hari Terakhir (Default)</option>
+            <option value="21">21 Hari Terakhir</option>
+            <option value="30">30 Hari Terakhir</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Grafik Proyeksi W4 -->
+      <div class="chart-container">
+        <canvas id="chartW4"></canvas>
+      </div>
+
+      <!-- Kartu Proyeksi 4 Langkah -->
+      <div id="forecastCards" class="forecast-grid"></div>
+
+      <!-- Penjelasan Pemilihan Metode Proyeksi -->
+      <div class="info-box">
+        <h4>Alasan Pemilihan Metode Proyeksi (Regresi Linier dari N Titik Terakhir)</h4>
+        <p id="forecastExplanation">
+          Metode <strong>Regresi Linier Lokal (Ordinary Least Squares pada N pengamatan terakhir)</strong> dipilih karena mampu menangkap laju penurunan atau kenaikan muka air tanah (<em>drawdown/recharge rate</em>) jangka pendek secara objektif dan stabil tanpa <em>overfitting</em> terhadap fluktuasi harian sesaat. Pendekatan ini selaras dengan analisis kecenderungan linier deret waktu pada Modul Syam’ani (2025, Bab III.H) serta ringan dieksekusi langsung di peramban.
+        </p>
+      </div>
+
+      <!-- Tabel Transparansi Aturan Klasifikasi Risiko (W5) -->
+      <h3 class="sub-heading">Matriks Aturan Klasifikasi Risiko &amp; Rekomendasi Tindakan (W5)</h3>
+      <div class="table-scroll">
+        <table class="rules-table">
+          <thead>
+            <tr>
+              <th>Kelas Risiko</th>
+              <th>Aturan Parameter (Berbasis Ambang WT -0,40 m)</th>
+              <th>Interpretasi Kondisi Gambut</th>
+              <th>Rekomendasi Tindakan Manajer Wilayah</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="badge risk-rendah">Rendah</span></td>
+              <td><code>WT &ge; -0,25 m</code> dan <code>SM &ge; 45%</code></td>
+              <td>Gambut basah/jenuh air, aman jauh di atas ambang kritis PP No. 57/2016.</td>
+              <td>Lakukan pemantauan rutin sensor harian dan perawatan berkala pintu sekat kanal.</td>
+            </tr>
+            <tr>
+              <td><span class="badge risk-sedang">Sedang</span></td>
+              <td><code>-0,40 m &le; WT &lt; -0,25 m</code> (atau <code>WT &ge; -0,25 m</code> namun <code>SM &lt; 45%</code>)</td>
+              <td>Muka air tanah mulai surut mendekati batas kritis regulasi -0,40 m.</td>
+              <td>Tingkatkan patroli lapangan menjadi 2 kali/hari dan pastikan seluruh sekat kanal tertutup rapat.</td>
+            </tr>
+            <tr>
+              <td><span class="badge risk-tinggi">Tinggi</span></td>
+              <td><code>-0,60 m &le; WT &lt; -0,40 m</code> (Melampaui ambang kritis regulasi)</td>
+              <td>Muka air tanah melewati batas kritis PP No. 57/2016; lapisan atas gambut mulai mengering.</td>
+              <td>Siagakan regu pemadam (Manggala Agni/MPA), aktifkan pompa pembasahan (<em>rewetting</em>), dan terbitkan status Waspada wilayah.</td>
+            </tr>
+            <tr>
+              <td><span class="badge risk-ekstrem">Ekstrem</span></td>
+              <td><code>WT &lt; -0,60 m</code> (atau <code>WT &lt; -0,40 m</code> disertai <code>SM &lt; 30%</code> &amp; <code>Rf = 0 mm</code>)</td>
+              <td>Kekeringan gambut parah; potensi penyalaan dan penjalaran api bawah permukaan sangat tinggi.</td>
+              <td>Tetapkan status Siaga Darurat, tutup akses warga di zona rawan, gelar patroli terpadu 24 jam, dan siagakan operasi pemadaman dini.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- W6: METODOLOGI DAN KETERBATASAN (MINIMAL 150 KATA) -->
+    <section id="section-w6" class="card section-block">
+      <div class="section-header">
+        <div>
+          <span class="tag">Fitur Wajib W6</span>
+          <h2>Metodologi, Asumsi, Keterbatasan &amp; Sitasi Keilmuan</h2>
+        </div>
+      </div>
+
+      <div class="methodology-content">
+        <h3>1. Sumber Data dan Lokasi Pengamatan</h3>
+        <p>
+          Aplikasi web ini menggunakan dataset deret waktu sebanyak 192 pengamatan harian ekosistem lahan gambut Sabangau, Kalimantan Tengah, yang memuat empat variabel biofisik utama: muka air tanah (<em>Water Table</em>/WT dalam meter), kelembapan tanah (<em>Soil Moisture</em>/SM dalam persen), curah hujan harian (<em>Rainfall</em>/Rf dalam milimeter), dan suhu permukaan (<em>Temperature</em>/Temp dalam derajat Celsius). Data tersebut memiliki kekosongan alami akibat gangguan transmisi sensor lapangan. Koordinat spasial stasiun pengamatan pada peta interaktif merujuk pada kawasan Taman Nasional Sebangau / Laboratorium Alam Hutan Gambut (LAHG) CIMTROP (<code>-2.3186° LS, 113.9014° BT</code>) yang bersumber dari OpenStreetMap dan Google Earth.
+        </p>
+
+        <h3>2. Alur Metodologi Pengolahan</h3>
+        <p>
+          Seluruh komputasi dilakukan secara statis di sisi peramban menggunakan JavaScript murni tanpa peladen eksternal. Pertama, kekosongan data sensor diisi menggunakan dua pendekatan interpolasi deret waktu: <strong>Interpolasi Linier</strong> (menghubungkan dua titik pengamatan valid terdekat secara garis lurus) dan <strong>Natural Cubic Spline</strong> (membentuk kurva polinomial kubik berderajat tiga yang mulus dengan turunan kedua bernilai nol pada titik batas). Kedua, akurasi kedua metode dievaluasi melalui skema validasi acak dengan menyembunyikan 10% titik data yang diketahui, kemudian dihitung nilai <em>Root Mean Square Error</em> (RMSE) dan <em>Mean Absolute Percentage Error</em> (MAPE). Ketiga, proyeksi muka air tanah empat hari ke depan (<em>h</em> = 1 hingga 4) dihitung menggunakan regresi linier kuadrat terkecil (OLS) pada <em>N</em> pengamatan terakhir. Keempat, tingkat risiko kebakaran diklasifikasikan ke dalam empat kelas dengan mengacu pada ambang muka air tanah kritis <strong>-0,40 m sesuai Peraturan Pemerintah No. 57 Tahun 2016</strong> tentang Perlindungan dan Pengelolaan Ekosistem Gambut.
+        </p>
+
+        <h3>3. Asumsi Pemodelan dan Keterbatasan Sistem</h3>
+        <p>
+          Model ini mengasumsikan bahwa dinamika muka air tanah dalam jangka pendek (4 hari ke depan) mengikuti kecenderungan linier dari <em>N</em> hari sebelumnya dan tidak memperhitungkan prakiraan cuaca numerik (seperti prediksi hujan lebat mendadak dari model atmosfer). Selain itu, metode interpolasi satu dimensi hanya bergantung pada korelasi temporal masing-masing variabel dan belum menyertakan pemodelan fisik evapotranspirasi penuh maupun indeks PFVI (<em>Peat Fire Vulnerability Index</em>) multi-lapisan secara lengkap.
+        </p>
+
+        <div class="disclaimer-box">
+          <strong>Pernyataan Penyangkalan (Disclaimer Resmi):</strong> Aplikasi web ini dikembangkan semata-mata untuk keperluan purwarupa akademik pada mata kuliah Sistem Informasi Kehutanan dan <strong>BUKAN merupakan alat peringatan dini kebakaran hutan dan lahan resmi</strong>. Keputusan operasional darurat di lapangan wajib mengacu pada informasi resmi dari Badan Meteorologi, Klimatologi, dan Geofisika (BMKG), Sistem Pemantauan Karhutla Kementerian Lingkungan Hidup dan Kehutanan (SiPongi KLHK), serta Badan Restorasi Gambut dan Mangrove (BRGM).
+        </div>
+
+        <h3>4. Daftar Pustaka &amp; Pustaka Perangkat Lunak</h3>
+        <ul class="ref-list">
+          <li>Mahdiyasa, A. W., et al. (2025). <em>peatfr</em>: Peat Fire Risk modeling framework. <em>Ecological Informatics</em>, doi:10.1016/j.ecoinf.2025.103532 (Repositori rujukan: <code>github.com/mellygsln/peatfr</code>).</li>
+          <li>Taufik, M., et al. (2022). Hydrological control on peat fire vulnerability. <em>Agricultural and Forest Meteorology</em>.</li>
+          <li>Syam’ani. (2025). <em>Pemrosesan Citra Penginderaan Jauh Berbasis Python dan Google Earth Engine, Vol. 1: Fundamentals</em>. Banjarmasin: ULM Press (Bab II.E–F, Bab III.D, Bab III.H, Bab III.J).</li>
+          <li>Peraturan Pemerintah Republik Indonesia Nomor 57 Tahun 2016 tentang Perubahan atas PP Nomor 71 Tahun 2014 tentang Perlindungan dan Pengelolaan Ekosistem Gambut.</li>
+          <li>Pustaka Web: Leaflet.js v1.9.4 (peta interaktif), Chart.js v4.4.1 (visualisasi grafik), dan PapaParse v5.4.1 (pengurai berkas CSV).</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <p>UAS Sistem Informasi Kehutanan &bull; Program Studi Teknologi Rekayasa Perangkat Lunak, Politeknik Pertanian Negeri Samarinda (2026)</p>
+    </div>
+  </footer>
+
+  <!-- Pustaka Eksternal via CDN -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+
+  <!-- Modul Logika Aplikasi -->
+  <script src="js/analysis.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
