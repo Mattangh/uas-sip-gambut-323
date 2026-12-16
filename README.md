@@ -6,7 +6,7 @@ Program Studi Teknologi Rekayasa Perangkat Lunak, Politeknik Pertanian Negeri Sa
 * **Nama Mahasiswa**: Muhammad Tang
 * **NIM**: H243600323 (Digit terakhir: `3`)
 * **Konsep Tampilan**: **Peta Lokasi Pengamatan** (Sasaran Pengguna: **Manajer Wilayah**)
-* **URL Aplikasi (Vercel)**: `https://isi-url-vercel-anda.vercel.app`
+* **URL Aplikasi (Vercel)**: [https://uas-sip-gambut-323.vercel.app](https://uas-sip-gambut-323.vercel.app)
 
 ---
 
